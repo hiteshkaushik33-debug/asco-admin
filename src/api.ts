@@ -10,7 +10,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   const response = await fetch(`/api${path}`, {
     method,
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', 'X-ASCO-Request': '1' },
+    headers: { 'Content-Type': 'application/json', 'X-ASCO-Request': '1', 'X-ASCO-Client': 'app' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {

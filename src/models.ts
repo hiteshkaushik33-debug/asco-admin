@@ -1,5 +1,6 @@
 export const modules = ['expense', 'dpr', 'indent', 'documents', 'drawings'] as const;
-export type Module = (typeof modules)[number];
+export type BuiltinModule = (typeof modules)[number];
+export type Module = string;
 export const actions = {
   expense: ['view', 'add', 'edit', 'delete', 'approve', 'export'],
   dpr: ['view', 'add', 'edit', 'delete', 'approve', 'share'],
@@ -25,7 +26,8 @@ export const roles = [
   'Accountant',
   'Storekeeper',
 ] as const;
-export type Role = (typeof roles)[number];
+export type BuiltinRole = (typeof roles)[number];
+export type Role = string;
 export type Permissions = Record<Module, Action[]>;
 export interface SoftDelete {
   deletedAt?: string;

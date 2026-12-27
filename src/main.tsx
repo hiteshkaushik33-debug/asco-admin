@@ -17,12 +17,15 @@ import {
 import { api, RequestError } from './api';
 import type { Employee, Role, Module, Action, Project } from './models';
 import './styles.css';
+import ConstructionAdmin from './ConstructionAdmin';
+import RolesAdmin from './RolesAdmin';
 type ManagedUser = Employee & {
   status: 'active' | 'suspended' | 'deleted';
   createdAt: string;
   updatedAt: string;
 };
 type Metadata = {
+  moduleDefinitions?: import('./catalog').ModuleDefinition[];
   roles: Role[];
   actions: Record<Module, Action[]>;
   folders: string[];
@@ -75,11 +78,23 @@ function App() {
   const [draft, setDraft] = useState<Draft>();
   const [reset, setReset] = useState<ManagedUser>();
   const [resetValue, setResetValue] = useState('');
-  const [handover, setHandover] = useState<{ mobile: string; password: string }>();
+  const [handover, setHandover] = useState<{
+    mobile: string;
+    password: string;
+  }>();
   async function refresh() {
     const result = await api<{ user: ManagedUser }>('/auth/me');
-    if (!result.user.admin) throw new RequestError(403, 'Administrator access required');
     setMe(result.user);
+    if (!result.user.admin) {
+      setTab('construction');
+      setUsers([]);
+      setMeta(undefined);
+      setAudit([]);
+      setDraft(undefined);
+      setReset(undefined);
+      setHandover(undefined);
+      return;
+    }
     const [list, metadata, history] = await Promise.all([
       api<{ users: ManagedUser[] }>('/admin/users'),
       api<Metadata>('/admin/metadata'),
@@ -132,7 +147,7 @@ function App() {
   const login = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      await api('/auth/login', 'POST', { mobile, password, client: 'web' });
+      await api('/auth/login', 'POST', { mobile, password, client: 'app-web' });
       setPassword('');
       await refresh();
     });
@@ -213,22 +228,23 @@ function App() {
       (filter === 'all' || u.status === filter) &&
       `${u.name} ${u.mobile} ${u.id} ${u.role}`.toLowerCase().includes(search.toLowerCase()),
   );
-  if (loading) return <div className="loading">Loading ASCO administration…</div>;
+  if (loading) return <div className="loading">Loading ASCO workspace…</div>;
   if (!me)
     return (
       <main className="login">
         <div className="brand">
           <span className="mark">A</span>
-          <strong>ASCO / Administration</strong>
+          <strong>ASCO / Sites</strong>
         </div>
         <div className="eyebrow">COMPANY WORKSPACE</div>
         <h1>
-          Manage the people
+          Your sites.
           <br />
-          behind every site.
+          One workspace.
         </h1>
         <p className="muted">
-          Sign in with an administrator account to manage users, roles and access.
+          Sign in with the mobile number and password provided by your administrator. Your account
+          permissions determine what you can access.
         </p>
         {error && (
           <div role="alert" className="alert error">
@@ -275,8 +291,8 @@ function App() {
           </button>
         </form>
         <p className="footnote">
-          First time? Run <code>npm run setup-admin</code> inside the backend folder. Employee
-          accounts are created by an administrator.
+          Your administrator creates accounts and manages access. Use the same credentials as the
+          mobile app.
         </p>
       </main>
     );
@@ -287,16 +303,34 @@ function App() {
           <span className="mark">A</span>
           <strong>ASCO / Sites</strong>
         </div>
-        <div className="eyebrow">ADMINISTRATION</div>
+        <div className="eyebrow">{me.admin ? 'ADMINISTRATION' : 'SITE WORKSPACE'}</div>
         <nav>
-          <button className={tab === 'team' ? 'selected' : ''} onClick={() => setTab('team')}>
-            <Users size={18} />
-            People & access<span>{users.filter((u) => u.status !== 'deleted').length}</span>
+          {me.admin && (
+            <button className={tab === 'roles' ? 'selected' : ''} onClick={() => setTab('roles')}>
+              <ShieldCheck size={18} />
+              Roles and permissions
+            </button>
+          )}
+          <button
+            className={tab === 'construction' ? 'selected' : ''}
+            onClick={() => setTab('construction')}
+          >
+            <Building2 size={18} />
+            Construction workspace
           </button>
-          <button className={tab === 'audit' ? 'selected' : ''} onClick={() => setTab('audit')}>
-            <History size={18} />
-            Account history
-          </button>
+          {me.admin && (
+            <button className={tab === 'team' ? 'selected' : ''} onClick={() => setTab('team')}>
+              <Users size={18} />
+              People & access
+              <span>{users.filter((u) => u.status !== 'deleted').length}</span>
+            </button>
+          )}
+          {me.admin && (
+            <button className={tab === 'audit' ? 'selected' : ''} onClick={() => setTab('audit')}>
+              <History size={18} />
+              Account history
+            </button>
+          )}
         </nav>
         <div className="sidebar-bottom">
           <ShieldCheck size={18} />
@@ -309,278 +343,304 @@ function App() {
         </div>
       </aside>
       <main className="workspace">
-        <header className="topbar">
-          <span>
-            <Building2 size={16} />
-            ASCO construction workspace
-          </span>
-          <span className="muted">User management · v0.1</span>
-        </header>
-        <div className="page">
-          <div className="heading">
-            <div>
-              <div className="eyebrow">
-                {tab === 'team' ? 'WORKFORCE DIRECTORY' : 'ACCOUNT ACTIVITY'}
-              </div>
-              <h1>{tab === 'team' ? 'People & access' : 'Account history'}</h1>
-              <p className="muted">
-                {tab === 'team'
-                  ? 'Create accounts, assign responsibility and control access.'
-                  : 'A record of account changes and session actions.'}
-              </p>
-            </div>
-            {tab === 'team' && (
-              <button className="primary" onClick={newUser}>
-                <Plus size={18} />
-                Create user
-              </button>
-            )}
+        {!me.admin && error && (
+          <div role="alert" className="alert error">
+            {error}
+            <button onClick={() => void run(refresh)}>Retry</button>
           </div>
-          {error && (
-            <div role="alert" className="alert error">
-              {error}
-              <button className="text" onClick={() => void run(refresh)}>
-                Retry
-              </button>
-            </div>
-          )}
-          {message && (
-            <div role="status" className="alert">
-              {message}
-            </div>
-          )}
-          {handover && (
-            <section className="handover">
-              <div>
-                <strong>Account credentials</strong>
-                <p>
-                  Share privately with the account owner. The password is not stored in this browser
-                  and cannot be retrieved later.
-                </p>
-                <dl>
-                  <dt>Mobile</dt>
-                  <dd>{handover.mobile}</dd>
-                  <dt>Password</dt>
-                  <dd>
-                    <code>{handover.password}</code>
-                  </dd>
-                </dl>
-              </div>
-              <div className="actions">
-                <button
-                  onClick={() =>
-                    void run(async () => {
-                      await navigator.clipboard.writeText(
-                        `ASCO Sites\nMobile: ${handover.mobile}\nPassword: ${handover.password}`,
-                      );
-                      setMessage('Credentials copied. Share privately with the account owner.');
-                    })
-                  }
-                >
-                  <Copy size={16} />
-                  Copy credentials
-                </button>
-                <button onClick={() => setHandover(undefined)}>Dismiss</button>
-              </div>
-            </section>
-          )}
-          {tab === 'team' ? (
-            <>
-              <section className="metrics">
-                {[
-                  ['Total accounts', users.filter((u) => u.status !== 'deleted').length],
-                  ['Active', users.filter((u) => u.status === 'active').length],
-                  ['Suspended', users.filter((u) => u.status === 'suspended').length],
-                  ['Administrators', users.filter((u) => u.active && u.admin).length],
-                ].map(([label, value]) => (
-                  <div key={label}>
-                    <strong>{String(value).padStart(2, '0')}</strong>
-                    <span>{label}</span>
+        )}
+        {me.admin && tab === 'roles' ? (
+          <RolesAdmin onChanged={refresh} />
+        ) : !me.admin || tab === 'construction' ? (
+          <ConstructionAdmin
+            key={JSON.stringify([
+              me.id,
+              me.admin,
+              me.projects,
+              me.permissions,
+              me.folders,
+              me.categories,
+            ])}
+            user={me}
+          />
+        ) : (
+          <>
+            <header className="topbar">
+              <span>
+                <Building2 size={16} />
+                ASCO construction workspace
+              </span>
+              <span className="muted">User management · v0.1</span>
+            </header>
+            <div className="page">
+              <div className="heading">
+                <div>
+                  <div className="eyebrow">
+                    {tab === 'team' ? 'WORKFORCE DIRECTORY' : 'ACCOUNT ACTIVITY'}
                   </div>
-                ))}
-              </section>
-              <div className="toolbar">
-                <div className="search">
-                  <Search size={18} />
-                  <input
-                    aria-label="Search users"
-                    placeholder="Search name, mobile or employee ID"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
+                  <h1>{tab === 'team' ? 'People & access' : 'Account history'}</h1>
+                  <p className="muted">
+                    {tab === 'team'
+                      ? 'Create accounts, assign responsibility and control access.'
+                      : 'A record of account changes and session actions.'}
+                  </p>
                 </div>
-                <div className="tabs">
-                  {['active', 'suspended', 'deleted', 'all'].map((status) => (
-                    <button
-                      className={filter === status ? 'selected' : ''}
-                      key={status}
-                      onClick={() => setFilter(status)}
-                    >
-                      {status}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Employee</th>
-                      <th>Role / sites</th>
-                      <th>Mobile</th>
-                      <th>Status</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visible.map((u) => (
-                      <tr key={u.id}>
-                        <td>
-                          <button
-                            className="name"
-                            disabled={u.status === 'deleted'}
-                            onClick={() => editUser(u)}
-                          >
-                            {u.name}
-                          </button>
-                          <div className="muted small">
-                            {u.id}
-                            {u.id === me.id ? ' · You' : ''}
-                          </div>
-                        </td>
-                        <td>
-                          {u.role}
-                          <div className="muted small">
-                            {u.admin
-                              ? 'All sites'
-                              : meta?.projects
-                                  .filter((p) => u.projects.includes(p.id))
-                                  .map((p) => p.name)
-                                  .join(', ') || 'No sites assigned'}
-                          </div>
-                        </td>
-                        <td className="number">{u.mobile}</td>
-                        <td>
-                          <span className={`badge ${u.status}`}>{u.status}</span>
-                        </td>
-                        <td>
-                          <div className="row-actions">
-                            {u.status === 'deleted' ? (
-                              <button
-                                disabled={busy}
-                                onClick={() =>
-                                  void run(async () => {
-                                    await api(`/admin/users/${u.id}/restore`, 'POST');
-                                    await refresh();
-                                    setMessage(
-                                      'Restored as suspended. Activate the account to allow login.',
-                                    );
-                                  })
-                                }
-                              >
-                                Restore
-                              </button>
-                            ) : (
-                              <>
-                                <button onClick={() => editUser(u)}>Edit</button>
-                                <button
-                                  onClick={() => {
-                                    setReset(u);
-                                    setResetValue('');
-                                    setError('');
-                                  }}
-                                >
-                                  Reset password
-                                </button>
-                                {u.id !== me.id && (
-                                  <>
-                                    <button
-                                      disabled={busy}
-                                      onClick={() => {
-                                        if (
-                                          confirm(
-                                            `${u.active ? 'Suspend' : 'Activate'} ${u.name}? ${u.active ? 'All their sessions will be revoked. They must sign in again if reactivated.' : ''}`,
-                                          )
-                                        )
-                                          void run(async () => {
-                                            await api(`/admin/users/${u.id}`, 'PATCH', {
-                                              ...input(u),
-                                              status: u.active ? 'suspended' : 'active',
-                                            });
-                                            await refresh();
-                                            setMessage('Account status updated.');
-                                          });
-                                      }}
-                                    >
-                                      {u.active ? 'Suspend' : 'Activate'}
-                                    </button>
-                                    <button
-                                      className="danger-text"
-                                      disabled={busy}
-                                      onClick={() => {
-                                        if (
-                                          confirm(
-                                            `Delete ${u.name}? Their access will stop. The account can be restored from Deleted.`,
-                                          )
-                                        )
-                                          void run(async () => {
-                                            await api(`/admin/users/${u.id}`, 'DELETE');
-                                            await refresh();
-                                            setMessage('Account deleted and sessions revoked.');
-                                          });
-                                      }}
-                                    >
-                                      Delete
-                                    </button>
-                                  </>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!visible.length && (
-                  <div className="empty">
-                    No matching users. Change the filter or create an account.
-                  </div>
+                {tab === 'team' && (
+                  <button className="primary" onClick={newUser}>
+                    <Plus size={18} />
+                    Create user
+                  </button>
                 )}
               </div>
-              <p className="footnote">
-                Active sessions survive server restarts. Suspension, deletion or password reset
-                revokes them. Connected mobile apps check account access every 15 seconds and when
-                returning to the foreground.
-              </p>
-            </>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Action</th>
-                    <th>Employee ID</th>
-                    <th>Changed by</th>
-                    <th>Date & time</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {audit.map((a) => (
-                    <tr key={a.id}>
-                      <td>{a.action}</td>
-                      <td>{a.entity_id}</td>
-                      <td>{a.actor_name}</td>
-                      <td className="number">{new Date(a.timestamp).toLocaleString('en-IN')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              {error && (
+                <div role="alert" className="alert error">
+                  {error}
+                  <button className="text" onClick={() => void run(refresh)}>
+                    Retry
+                  </button>
+                </div>
+              )}
+              {message && (
+                <div role="status" className="alert">
+                  {message}
+                </div>
+              )}
+              {handover && (
+                <section className="handover">
+                  <div>
+                    <strong>Account credentials</strong>
+                    <p>
+                      Share privately with the account owner. The password is not stored in this
+                      browser and cannot be retrieved later.
+                    </p>
+                    <dl>
+                      <dt>Mobile</dt>
+                      <dd>{handover.mobile}</dd>
+                      <dt>Password</dt>
+                      <dd>
+                        <code>{handover.password}</code>
+                      </dd>
+                    </dl>
+                  </div>
+                  <div className="actions">
+                    <button
+                      onClick={() =>
+                        void run(async () => {
+                          await navigator.clipboard.writeText(
+                            `ASCO Sites\nMobile: ${handover.mobile}\nPassword: ${handover.password}`,
+                          );
+                          setMessage('Credentials copied. Share privately with the account owner.');
+                        })
+                      }
+                    >
+                      <Copy size={16} />
+                      Copy credentials
+                    </button>
+                    <button onClick={() => setHandover(undefined)}>Dismiss</button>
+                  </div>
+                </section>
+              )}
+              {tab === 'team' ? (
+                <>
+                  <section className="metrics">
+                    {[
+                      ['Total accounts', users.filter((u) => u.status !== 'deleted').length],
+                      ['Active', users.filter((u) => u.status === 'active').length],
+                      ['Suspended', users.filter((u) => u.status === 'suspended').length],
+                      ['Administrators', users.filter((u) => u.active && u.admin).length],
+                    ].map(([label, value]) => (
+                      <div key={label}>
+                        <strong>{String(value).padStart(2, '0')}</strong>
+                        <span>{label}</span>
+                      </div>
+                    ))}
+                  </section>
+                  <div className="toolbar">
+                    <div className="search">
+                      <Search size={18} />
+                      <input
+                        aria-label="Search users"
+                        placeholder="Search name, mobile or employee ID"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                      />
+                    </div>
+                    <div className="tabs">
+                      {['active', 'suspended', 'deleted', 'all'].map((status) => (
+                        <button
+                          className={filter === status ? 'selected' : ''}
+                          key={status}
+                          onClick={() => setFilter(status)}
+                        >
+                          {status}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Employee</th>
+                          <th>Role / sites</th>
+                          <th>Mobile</th>
+                          <th>Status</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visible.map((u) => (
+                          <tr key={u.id}>
+                            <td>
+                              <button
+                                className="name"
+                                disabled={u.status === 'deleted'}
+                                onClick={() => editUser(u)}
+                              >
+                                {u.name}
+                              </button>
+                              <div className="muted small">
+                                {u.id}
+                                {u.id === me.id ? ' · You' : ''}
+                              </div>
+                            </td>
+                            <td>
+                              {u.role}
+                              <div className="muted small">
+                                {u.admin
+                                  ? 'All sites'
+                                  : meta?.projects
+                                      .filter((p) => u.projects.includes(p.id))
+                                      .map((p) => p.name)
+                                      .join(', ') || 'No sites assigned'}
+                              </div>
+                            </td>
+                            <td className="number">{u.mobile}</td>
+                            <td>
+                              <span className={`badge ${u.status}`}>{u.status}</span>
+                            </td>
+                            <td>
+                              <div className="row-actions">
+                                {u.status === 'deleted' ? (
+                                  <button
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void run(async () => {
+                                        await api(`/admin/users/${u.id}/restore`, 'POST');
+                                        await refresh();
+                                        setMessage(
+                                          'Restored as suspended. Activate the account to allow login.',
+                                        );
+                                      })
+                                    }
+                                  >
+                                    Restore
+                                  </button>
+                                ) : (
+                                  <>
+                                    <button onClick={() => editUser(u)}>Edit</button>
+                                    <button
+                                      onClick={() => {
+                                        setReset(u);
+                                        setResetValue('');
+                                        setError('');
+                                      }}
+                                    >
+                                      Reset password
+                                    </button>
+                                    {u.id !== me.id && (
+                                      <>
+                                        <button
+                                          disabled={busy}
+                                          onClick={() => {
+                                            if (
+                                              confirm(
+                                                `${u.active ? 'Suspend' : 'Activate'} ${u.name}? ${u.active ? 'All their sessions will be revoked. They must sign in again if reactivated.' : ''}`,
+                                              )
+                                            )
+                                              void run(async () => {
+                                                await api(`/admin/users/${u.id}`, 'PATCH', {
+                                                  ...input(u),
+                                                  status: u.active ? 'suspended' : 'active',
+                                                });
+                                                await refresh();
+                                                setMessage('Account status updated.');
+                                              });
+                                          }}
+                                        >
+                                          {u.active ? 'Suspend' : 'Activate'}
+                                        </button>
+                                        <button
+                                          className="danger-text"
+                                          disabled={busy}
+                                          onClick={() => {
+                                            if (
+                                              confirm(
+                                                `Delete ${u.name}? Their access will stop. The account can be restored from Deleted.`,
+                                              )
+                                            )
+                                              void run(async () => {
+                                                await api(`/admin/users/${u.id}`, 'DELETE');
+                                                await refresh();
+                                                setMessage('Account deleted and sessions revoked.');
+                                              });
+                                          }}
+                                        >
+                                          Delete
+                                        </button>
+                                      </>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {!visible.length && (
+                      <div className="empty">
+                        No matching users. Change the filter or create an account.
+                      </div>
+                    )}
+                  </div>
+                  <p className="footnote">
+                    Active sessions survive server restarts. Suspension, deletion or password reset
+                    revokes them. Connected mobile apps check account access every 15 seconds and
+                    when returning to the foreground.
+                  </p>
+                </>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Action</th>
+                        <th>Employee ID</th>
+                        <th>Changed by</th>
+                        <th>Date & time</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {audit.map((a) => (
+                        <tr key={a.id}>
+                          <td>{a.action}</td>
+                          <td>{a.entity_id}</td>
+                          <td>{a.actor_name}</td>
+                          <td className="number">
+                            {new Date(a.timestamp).toLocaleString('en-IN')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </>
+        )}
       </main>
-      {draft && meta && (
+      {me.admin && draft && meta && (
         <div className="modal-backdrop">
           <section className="panel" role="dialog" aria-modal="true" aria-labelledby="user-title">
             <header>
@@ -620,7 +680,10 @@ function App() {
                     <input
                       value={draft.mobile}
                       onChange={(e) =>
-                        setDraft({ ...draft, mobile: e.target.value.replace(/\D/g, '') })
+                        setDraft({
+                          ...draft,
+                          mobile: e.target.value.replace(/\D/g, ''),
+                        })
                       }
                       maxLength={10}
                       pattern="[6-9][0-9]{9}"
@@ -635,7 +698,11 @@ function App() {
                       value={draft.role}
                       onChange={(e) => {
                         const role = e.target.value as Role;
-                        setDraft({ ...draft, role, ...structuredClone(meta.presets[role]) });
+                        setDraft({
+                          ...draft,
+                          role,
+                          ...structuredClone(meta.presets[role]),
+                        });
                       }}
                     >
                       {meta.roles.map((r) => (
@@ -648,7 +715,10 @@ function App() {
                     <select
                       value={draft.status}
                       onChange={(e) =>
-                        setDraft({ ...draft, status: e.target.value as 'active' | 'suspended' })
+                        setDraft({
+                          ...draft,
+                          status: e.target.value as 'active' | 'suspended',
+                        })
                       }
                     >
                       <option value="active">Active</option>
@@ -715,23 +785,25 @@ function App() {
                   {(Object.keys(meta.actions) as Module[]).map((m) => (
                     <details key={m} open={m === 'expense'}>
                       <summary>
-                        {labels[m]}
-                        <span>{draft.permissions[m].length} allowed</span>
+                        {meta.moduleDefinitions?.find((item) => item.key === m)?.name ||
+                          labels[m] ||
+                          m}
+                        <span>{(draft.permissions[m] || []).length} allowed</span>
                       </summary>
                       <div className="checks">
                         {meta.actions[m].map((a) => (
                           <label key={a}>
                             <input
                               type="checkbox"
-                              checked={draft.permissions[m].includes(a)}
+                              checked={(draft.permissions[m] || []).includes(a)}
                               onChange={() =>
                                 setDraft({
                                   ...draft,
                                   permissions: {
                                     ...draft.permissions,
-                                    [m]: draft.permissions[m].includes(a)
-                                      ? draft.permissions[m].filter((v) => v !== a)
-                                      : [...draft.permissions[m], a],
+                                    [m]: (draft.permissions[m] || []).includes(a)
+                                      ? (draft.permissions[m] || []).filter((v) => v !== a)
+                                      : [...(draft.permissions[m] || []), a],
                                   },
                                 })
                               }
@@ -780,7 +852,7 @@ function App() {
           </section>
         </div>
       )}
-      {reset && (
+      {me.admin && reset && (
         <div className="modal-backdrop">
           <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="reset-title">
             <h2 id="reset-title">Reset password</h2>
@@ -792,7 +864,9 @@ function App() {
               onSubmit={(e) => {
                 e.preventDefault();
                 void run(async () => {
-                  await api(`/admin/users/${reset.id}/password`, 'POST', { password: resetValue });
+                  await api(`/admin/users/${reset.id}/password`, 'POST', {
+                    password: resetValue,
+                  });
                   const self = reset.id === me.id;
                   setResetValue('');
                   setHandover({ mobile: reset.mobile, password: resetValue });
