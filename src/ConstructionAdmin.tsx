@@ -1,5 +1,6 @@
+import { Camera } from 'lucide-react';
 import { defaultCatalog, WorkspaceCatalog } from './catalog';
-import { useCallback, useEffect, useState, FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, FormEvent } from 'react';
 import { api } from './api';
 import type { Action, Attachment, Database, Employee, Entry, Module, Project } from './models';
 
@@ -96,6 +97,222 @@ function input(e: Entry): Input {
     gfc: e.gfc,
   };
 }
+function CameraCapture({
+  onCapture,
+  disabled = false,
+  label = 'Take photo',
+}: {
+  onCapture: (file: File) => void;
+  disabled?: boolean;
+  label?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [taking, setTaking] = useState(false);
+  const [message, setMessage] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const media = useRef<MediaStream | null>(null);
+  const active = useRef(false);
+  const generation = useRef(0);
+  function stopCamera() {
+    media.current?.getTracks().forEach((track) => track.stop());
+    media.current = null;
+    if (video.current) video.current.srcObject = null;
+  }
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    active.current = true;
+    generation.current++;
+    dialog.current?.showModal();
+    const hide = () => {
+      if (document.hidden) setOpen(false);
+    };
+    document.addEventListener('visibilitychange', hide);
+    void navigator.mediaDevices
+      .getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+      })
+      .then(async (stream) => {
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        media.current = stream;
+        if (video.current) {
+          video.current.srcObject = stream;
+          await video.current.play();
+        }
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        stopCamera();
+        setReady(false);
+        const name = error instanceof DOMException ? error.name : '';
+        setMessage(
+          name === 'NotAllowedError'
+            ? 'Camera access was not allowed. Allow it in your browser or use the photo picker.'
+            : name === 'NotFoundError'
+              ? 'No camera was found. Use the photo picker instead.'
+              : 'The camera could not start. Close other camera apps and try again, or use the photo picker.',
+        );
+      });
+    return () => {
+      cancelled = true;
+      active.current = false;
+      generation.current++;
+      document.removeEventListener('visibilitychange', hide);
+      stopCamera();
+      if (dialog.current?.open) dialog.current.close();
+    };
+  }, [open]);
+  function devicePicker() {
+    stopCamera();
+    setOpen(false);
+    picker.current?.click();
+  }
+  function start() {
+    setMessage('');
+    setReady(false);
+    setTaking(false);
+    if (
+      !window.isSecureContext ||
+      !navigator.mediaDevices?.getUserMedia ||
+      !dialog.current?.showModal
+    ) {
+      devicePicker();
+      return;
+    }
+    setOpen(true);
+  }
+  async function capture() {
+    if (!ready || taking || !video.current) return;
+    const frame = video.current,
+      version = generation.current;
+    setTaking(true);
+    setMessage('');
+    try {
+      if (!frame.videoWidth || !frame.videoHeight) throw new Error('Wait for the camera preview.');
+      const scale = Math.min(1, 2048 / Math.max(frame.videoWidth, frame.videoHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(frame.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(frame.videoHeight * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Photo capture is unavailable in this browser.');
+      context.drawImage(frame, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob(
+          (value) => (value ? resolve(value) : reject(new Error('Could not capture the photo.'))),
+          'image/jpeg',
+          0.85,
+        ),
+      );
+      if (!active.current || version !== generation.current) return;
+      if (blob.size > 10485760)
+        throw new Error('Captured photo is too large. Try again or choose a smaller image.');
+      onCapture(new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' }));
+      setOpen(false);
+    } catch (error) {
+      if (active.current)
+        setMessage(error instanceof Error ? error.message : 'Could not capture the photo.');
+    } finally {
+      if (active.current) setTaking(false);
+    }
+  }
+  return (
+    <div className="camera-control">
+      <button type="button" disabled={disabled} onClick={start}>
+        <Camera size={18} aria-hidden="true" />
+        {label}
+      </button>
+      <input
+        ref={picker}
+        hidden
+        type="file"
+        accept="image/*"
+        capture="environment"
+        disabled={disabled}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (!file) return;
+          if (file.size > 10485760) {
+            setMessage('Choose a photo under 10 MB.');
+            return;
+          }
+          if (file.type && !file.type.startsWith('image/')) {
+            setMessage('Choose an image.');
+            return;
+          }
+          setMessage('');
+          onCapture(file);
+        }}
+      />
+      {!open && message && (
+        <p role="alert" className="camera-error">
+          {message}
+        </p>
+      )}
+      <dialog
+        ref={dialog}
+        className="camera-dialog"
+        aria-label="Take a photo"
+        onCancel={(event) => {
+          event.preventDefault();
+          setOpen(false);
+        }}
+      >
+        <div className="heading">
+          <h2>Take a photo</h2>
+          <button type="button" onClick={() => setOpen(false)}>
+            Close camera
+          </button>
+        </div>
+        <video
+          ref={video}
+          autoPlay
+          muted
+          playsInline
+          onCanPlay={() => {
+            if (active.current) setReady(true);
+          }}
+        />
+        {!ready && !message && (
+          <p role="status">Starting camera. Allow camera access when your browser asks.</p>
+        )}
+        {message && (
+          <p role="alert" className="camera-error">
+            {message}
+          </p>
+        )}
+        <p className="muted">
+          The photo will be attached to your form. Save the record to upload it.
+        </p>
+        <div className="camera-actions">
+          <button type="button" onClick={devicePicker}>
+            Use photo picker
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={!ready || taking}
+            onClick={() => void capture()}
+          >
+            {taking ? 'Capturing...' : 'Capture photo'}
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
+}
+
 export default function ConstructionAdmin({ user }: { user: Employee }) {
   const can = (projectId: string, module: Module, action: Action) =>
     user.active &&
@@ -378,6 +595,21 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
           },
       assigned: p ? people.filter((u) => u.projects.includes(p.id)).map((u) => u.id) : [],
     });
+  }
+  function addPhotos(files: File[]) {
+    if (!draft || !files.length) return;
+    if (draft.value.photos.length + draft.photos.length + files.length > 20) {
+      setError('A record can contain up to 20 site photos.');
+      return;
+    }
+    if (files.some((file) => file.size > 10485760)) {
+      setError('Choose photos under 10 MB each.');
+      return;
+    }
+    setError('');
+    setDraft((current) =>
+      current ? { ...current, photos: [...current.photos, ...files] } : current,
+    );
   }
   async function saveEntry(event: FormEvent) {
     event.preventDefault();
@@ -1372,16 +1604,13 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                           onChange={(ev) => setDraft({ ...draft, file: ev.target.files?.[0] })}
                         />
                       </label>
-                      <label>
-                        Take invoice photo
-                        <input
-                          type="file"
-                          disabled={!draft.value.projectId}
-                          accept="image/*"
-                          capture="environment"
-                          onChange={(ev) => setDraft({ ...draft, file: ev.target.files?.[0] })}
-                        />
-                      </label>
+                      <CameraCapture
+                        label="Take invoice photo"
+                        disabled={busy || !draft.value.projectId}
+                        onCapture={(file) =>
+                          setDraft((current) => (current ? { ...current, file } : current))
+                        }
+                      />
                     </>
                   )}
                   {draft.value.module === 'dpr' && (
@@ -1405,21 +1634,6 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                           />
                         </label>
                       ))}
-                      <label>
-                        Site photos (up to 20)
-                        <input
-                          type="file"
-                          disabled={!draft.value.projectId}
-                          accept="image/*"
-                          multiple
-                          onChange={(ev) =>
-                            setDraft({
-                              ...draft,
-                              photos: Array.from(ev.target.files || []),
-                            })
-                          }
-                        />
-                      </label>
                     </>
                   )}
                   {draft.value.module === 'indent' && (
@@ -1461,6 +1675,57 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                       ))}
                     </>
                   )}
+                  {['dpr', 'indent'].includes(draft.value.module) && (
+                    <div className="site-photo-inputs">
+                      <label>
+                        Site photos (up to 20)
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          disabled={busy || !draft.value.projectId}
+                          onChange={(event) => {
+                            addPhotos(Array.from(event.target.files || []));
+                            event.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <CameraCapture
+                        disabled={
+                          busy ||
+                          !draft.value.projectId ||
+                          draft.value.photos.length + draft.photos.length >= 20
+                        }
+                        label="Take site photo"
+                        onCapture={(file) => addPhotos([file])}
+                      />
+                      {draft.photos.length > 0 && (
+                        <ul className="selected-photos">
+                          {draft.photos.map((file, index) => (
+                            <li key={`${index}-${file.name}`}>
+                              <span>{file.name}</span>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  setDraft((current) =>
+                                    current
+                                      ? {
+                                          ...current,
+                                          photos: current.photos.filter((_, i) => i !== index),
+                                        }
+                                      : current,
+                                  )
+                                }
+                              >
+                                Remove photo
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
                   {['documents', 'drawings'].includes(draft.value.module) && (
                     <>
                       <label>
@@ -1483,18 +1748,17 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                           onChange={(ev) => setDraft({ ...draft, file: ev.target.files?.[0] })}
                         />
                       </label>
-                      {draft.value.module === 'documents' && (
-                        <label>
-                          Take invoice photo
-                          <input
-                            type="file"
-                            disabled={!draft.value.projectId}
-                            accept="image/*"
-                            capture="environment"
-                            onChange={(ev) => setDraft({ ...draft, file: ev.target.files?.[0] })}
-                          />
-                        </label>
-                      )}
+                      <CameraCapture
+                        label={
+                          draft.value.module === 'drawings'
+                            ? 'Photograph drawing'
+                            : 'Take document photo'
+                        }
+                        disabled={busy || !draft.value.projectId}
+                        onCapture={(file) =>
+                          setDraft((current) => (current ? { ...current, file } : current))
+                        }
+                      />
                     </>
                   )}
                   {draft.value.module === 'drawings' && (
@@ -1518,15 +1782,24 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                     </>
                   )}
                   {draft.value.module.startsWith('custom-') && (
-                    <label>
-                      Attachment (optional, maximum 10 MB)
-                      <input
-                        type="file"
-                        disabled={!draft.value.projectId}
-                        onChange={(ev) => setDraft({ ...draft, file: ev.target.files?.[0] })}
+                    <>
+                      <label>
+                        Attachment (optional, maximum 10 MB)
+                        <input
+                          type="file"
+                          disabled={!draft.value.projectId}
+                          onChange={(ev) => setDraft({ ...draft, file: ev.target.files?.[0] })}
+                        />
+                      </label>
+                      <CameraCapture
+                        disabled={busy || !draft.value.projectId}
+                        onCapture={(file) =>
+                          setDraft((current) => (current ? { ...current, file } : current))
+                        }
                       />
-                    </label>
+                    </>
                   )}
+                  {draft.file && <p role="status">New attachment: {draft.file.name}</p>}
                   {draft.value.attachment && <p>Current file: {draft.value.attachment.name}</p>}
                   <p className="muted">
                     {draft.value.photos.length} saved photos · {draft.photos.length} new photos
@@ -1704,14 +1977,28 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                   </label>
                 )}
                 {['receive', 'revision'].includes(operation.type) && (
-                  <label>
-                    File
-                    <input
-                      required={operation.type === 'revision'}
-                      type="file"
-                      onChange={(ev) => setOperation({ ...operation, file: ev.target.files?.[0] })}
+                  <>
+                    <label>
+                      File
+                      <input
+                        required={operation.type === 'revision' && !operation.file}
+                        type="file"
+                        onChange={(ev) =>
+                          setOperation({ ...operation, file: ev.target.files?.[0] })
+                        }
+                      />
+                    </label>
+                    <CameraCapture
+                      disabled={busy}
+                      label="Take attachment photo"
+                      onCapture={(file) =>
+                        setOperation((current) => (current ? { ...current, file } : current))
+                      }
                     />
-                  </label>
+                    {operation.file && (
+                      <p role="status">Selected attachment: {operation.file.name}</p>
+                    )}
+                  </>
                 )}
                 {operation.type === 'revision' && (
                   <label className="check">

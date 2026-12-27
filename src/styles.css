@@ -910,3 +910,76 @@ summary:focus-visible {
     overflow-wrap: anywhere;
   }
 }
+
+.camera-control,
+.site-photo-inputs {
+  display: grid;
+  gap: 12px;
+}
+.camera-control > button {
+  justify-self: start;
+}
+.camera-error {
+  color: #b42318;
+}
+.camera-dialog {
+  width: min(640px, calc(100% - 32px));
+  max-height: 90dvh;
+  overflow: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 24px;
+  color: #111827;
+  background: #ffffff;
+}
+.camera-dialog[open] {
+  display: grid;
+  gap: 16px;
+}
+.camera-dialog::backdrop {
+  background: rgba(17, 24, 39, 0.65);
+}
+.camera-dialog .heading {
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.camera-dialog video {
+  display: block;
+  width: 100%;
+  max-height: 55dvh;
+  min-height: 160px;
+  object-fit: contain;
+  background: #111827;
+  border-radius: 4px;
+}
+.camera-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.selected-photos {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.selected-photos li {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+.selected-photos span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .camera-dialog {
+    padding: 16px;
+  }
+  .camera-actions > button {
+    flex: 1;
+  }
+}
