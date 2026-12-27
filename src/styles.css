@@ -681,3 +681,232 @@ summary:focus-visible {
 .construction .form-grid {
   align-items: end;
 }
+
+/* Construction navigation and responsive registers. */
+.module-switcher {
+  display: none;
+}
+.construction .heading > .actions {
+  margin-top: 0;
+  flex-shrink: 0;
+  gap: 8px;
+}
+.construction .module-tabs {
+  margin: 0;
+  padding: 0;
+  gap: 4px;
+}
+.construction .module-tabs button {
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  padding: 12px 16px;
+}
+.construction .module-tabs .selected {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: #1954db;
+  color: #1954db;
+}
+.construction .module-tabs button:hover {
+  background: #ffffff;
+}
+.construction .filters {
+  display: flex;
+  gap: 16px;
+  align-items: flex-end;
+}
+.construction .filters > label {
+  flex: 1;
+  min-width: 160px;
+}
+.construction td .actions {
+  margin: 0;
+  gap: 8px;
+}
+.construction .open-site-button {
+  color: #1954db;
+  border-color: #c9d6ef;
+  font-weight: 600;
+}
+.construction .responsive-register td:first-child > button.text {
+  justify-content: flex-start;
+  padding-left: 0;
+  text-align: left;
+  font-weight: 600;
+}
+.construction dt {
+  color: #6b7280;
+  font-size: 12px;
+}
+.construction dd {
+  margin: 8px 0 0;
+}
+@media (max-width: 720px) {
+  .workspace,
+  .construction,
+  .construction > *,
+  .shell > aside {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .user-sidebar nav {
+    display: none;
+  }
+  .user-sidebar {
+    gap: 12px;
+  }
+  .user-sidebar .brand {
+    padding-left: 0;
+  }
+  .sidebar-bottom strong {
+    overflow-wrap: anywhere;
+  }
+  .sidebar-bottom button {
+    margin-left: auto;
+  }
+  .construction .module-tabs {
+    display: none;
+  }
+  .construction .module-switcher {
+    display: flex;
+    gap: 8px;
+  }
+  .construction .heading {
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .construction > .heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .construction > .heading > .actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .construction h1 {
+    font-size: 24px;
+    line-height: 1.3;
+  }
+  .construction .filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .construction .filters > label {
+    min-width: 0;
+  }
+  .construction .responsive-register {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+  .construction .responsive-register table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
+  }
+  .construction .responsive-register thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .construction .responsive-register tbody {
+    display: grid;
+    width: 100%;
+    gap: 16px;
+  }
+  .construction .responsive-register tr {
+    display: block;
+    min-width: 0;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    padding: 16px;
+  }
+  .construction .responsive-register td {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+    width: 100%;
+    min-width: 0;
+    padding: 8px 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .construction .responsive-register td::before {
+    content: attr(data-label);
+    color: #6b7280;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .construction .responsive-register td:first-child[data-label='Site'],
+  .construction .responsive-register td:first-child[data-label='Record'],
+  .construction .responsive-register td:first-child[data-label='Module'] {
+    display: block;
+    padding-top: 0;
+    padding-bottom: 16px;
+    border-bottom: 1px solid #e5e7eb;
+    margin-bottom: 8px;
+    font-size: 16px;
+  }
+  .construction .responsive-register td:first-child[data-label='Site']::before,
+  .construction .responsive-register td:first-child[data-label='Record']::before,
+  .construction .responsive-register td:first-child[data-label='Module']::before {
+    display: none;
+  }
+  .construction .responsive-register td small {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+  .construction .responsive-register td[data-label='Actions'] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 16px;
+  }
+  .construction .responsive-register td[data-label='Actions']::before {
+    display: none;
+  }
+  .construction .responsive-register td[data-label='Actions'] > button,
+  .construction .responsive-register td[data-label='Actions'] > .actions {
+    flex: 1;
+  }
+  .construction .responsive-register td .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+  .construction .responsive-register .open-site-button {
+    background: #1954db;
+    border-color: #1954db;
+    color: #ffffff;
+  }
+  .construction .responsive-register td[colspan] {
+    display: block;
+    padding: 8px 0;
+    color: #6b7280;
+  }
+  .construction .responsive-register td[colspan]::before {
+    display: none;
+  }
+  .construction .responsive-register .badge {
+    justify-self: start;
+  }
+}
+
+@media (max-width: 720px) {
+  .construction .responsive-register td > small {
+    grid-column: 2;
+  }
+  .construction .responsive-register button {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

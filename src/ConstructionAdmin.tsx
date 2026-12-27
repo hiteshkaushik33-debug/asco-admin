@@ -5,6 +5,13 @@ import type { Action, Attachment, Database, Employee, Entry, Module, Project } f
 
 const today = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+const addLabels: Record<string, string> = {
+  expense: 'Add expense',
+  dpr: 'New daily report',
+  indent: 'Raise indent',
+  documents: 'Upload document',
+  drawings: 'Upload drawing',
+};
 const money = (n: number) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(n / 100);
 function paise(v: string) {
@@ -113,6 +120,7 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
   const [busy, setBusy] = useState(false);
   const [section, setSection] = useState('sites');
   const [site, setSite] = useState('');
+  const [siteDetails, setSiteDetails] = useState(false);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('All');
   const [draft, setDraft] = useState<Draft>();
@@ -285,18 +293,56 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
           e.projectId === site && e.pettyEmployee === id && !e.deletedAt && e.status !== 'Rejected',
       )
       .reduce((n, e) => n + e.amount, 0) || 0);
-  function edit(e?: Entry) {
-    if (e ? !entryCan(e, 'edit') : !can(site, section, addAction(section))) {
+  function openSite(projectId: string) {
+    if (!projects.some((project) => project.id === projectId)) {
       setError('Access denied');
       return;
     }
-    if (!site && !e) {
-      setError('Choose a site first');
+    setSite(projectId);
+    setSiteDetails(true);
+    setSection('sites');
+    setSelected(undefined);
+    setSearch('');
+    setStatus('All');
+    setEmployee(user.admin ? '' : user.id);
+  }
+  function allSites() {
+    setSite('');
+    setSiteDetails(false);
+    setSection('sites');
+    setSelected(undefined);
+    setSearch('');
+    setStatus('All');
+    setEmployee(user.admin ? '' : user.id);
+  }
+  const detailSite = siteDetails ? projects.find((project) => project.id === site) : undefined;
+  const siteModules = catalog.moduleDefinitions.filter((module) => can(site, module.key, 'view'));
+  const creationSites = (module: Module) =>
+    projects.filter(
+      (project) =>
+        project.status !== 'Archived' &&
+        can(project.id, module, addAction(module)) &&
+        (module !== 'documents' || folders.length > 0) &&
+        (module !== 'drawings' || categories.length > 0),
+    );
+  const canCreate = (module: Module, projectId = site) =>
+    creationSites(module).some((project) => !projectId || project.id === projectId);
+  function selectSection(next: string) {
+    setSection(next);
+    setSelected(undefined);
+    setSearch('');
+    setStatus('All');
+  }
+  function edit(e?: Entry, module: Module = section) {
+    if (e ? !entryCan(e, 'edit') : !canCreate(module)) {
+      setError('Access denied');
       return;
     }
-    const value = e ? input(e) : empty(site, section as Module, catalog);
-    if (!e && section === 'documents') value.category = folders[0] || '';
-    if (!e && section === 'drawings') value.category = categories[0] || '';
+    const eligible = creationSites(module);
+    const projectId = e?.projectId || site || (eligible.length === 1 ? eligible[0].id : '');
+    const value = e ? input(e) : empty(projectId, module, catalog);
+    if (!e && module === 'documents') value.category = folders[0] || '';
+    if (!e && module === 'drawings') value.category = categories[0] || '';
     setDraft({
       id: e?.id,
       value,
@@ -338,7 +384,11 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
     if (!draft) return;
     const d = draft;
     await run(async () => {
-      if (!can(d.value.projectId, d.value.module, d.id ? 'edit' : addAction(d.value.module)))
+      if (!d.value.projectId) throw new Error('Choose a site before saving.');
+      if (
+        (!d.id && !canCreate(d.value.module, d.value.projectId)) ||
+        !can(d.value.projectId, d.value.module, d.id ? 'edit' : addAction(d.value.module))
+      )
         throw new Error('Access denied');
       const value = {
         ...d.value,
@@ -351,6 +401,7 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
         ...(await Promise.all(d.photos.map((f) => upload(f, value)))),
       ];
       await command({ type: 'save', id: d.id, value });
+      setSite(value.projectId);
       setDraft(undefined);
       setSelected(undefined);
     });
@@ -438,12 +489,19 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
       <div className="heading">
         <div>
           <div className="eyebrow">SITE OPERATIONS</div>
-          <h1>Construction workspace</h1>
-          <p className="muted">Shared records, approvals, files and site activity.</p>
+          <h1>{detailSite ? detailSite.name : 'Construction workspace'}</h1>
+          <p className="muted">
+            {detailSite
+              ? `${detailSite.id} - ${detailSite.location}`
+              : 'Shared records, approvals, files and site activity.'}
+          </p>
         </div>
-        <button disabled={busy} onClick={() => void run(load)}>
-          Refresh
-        </button>
+        <div className="actions">
+          {detailSite && <button onClick={allSites}>Back to all sites</button>}
+          <button disabled={busy} onClick={() => void run(load)}>
+            Refresh
+          </button>
+        </div>
       </div>
       {error && (
         <div role="alert" className="alert error">
@@ -455,19 +513,28 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
           {notice}
         </div>
       )}
+      <label className="module-switcher">
+        Module
+        <select
+          value={sections.some(([key]) => key === section) ? section : 'sites'}
+          onChange={(event) => selectSection(event.target.value)}
+        >
+          {sections.map(([key, label]) => (
+            <option key={key} value={key}>
+              {key === 'sites' && detailSite ? 'Site overview' : label}
+            </option>
+          ))}
+        </select>
+      </label>
       <nav className="module-tabs" aria-label="Construction modules">
         {sections.map(([key, label]) => (
           <button
             key={key}
             className={section === key ? 'selected' : ''}
-            onClick={() => {
-              setSection(key);
-              setSelected(undefined);
-              setSearch('');
-              setStatus('All');
-            }}
+            aria-pressed={section === key}
+            onClick={() => selectSection(key)}
           >
-            {label}
+            {key === 'sites' && detailSite ? 'Site overview' : label}
           </button>
         ))}
       </nav>
@@ -484,6 +551,7 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                 value={site}
                 onChange={(ev) => {
                   setSite(ev.target.value);
+                  if (!ev.target.value) setSiteDetails(false);
                   setSelected(undefined);
                   setEmployee(user.admin ? '' : user.id);
                 }}
@@ -497,7 +565,101 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
               </select>
             </label>
           </div>
-          {section === 'sites' ? (
+          {section === 'sites' && detailSite ? (
+            <section aria-label="Site details">
+              <div className="heading">
+                <h2>Site details</h2>
+                <span className="badge">{detailSite.status}</span>
+              </div>
+              <dl className="form-grid">
+                <div>
+                  <dt>Location</dt>
+                  <dd>{detailSite.location}</dd>
+                </div>
+                <div>
+                  <dt>Schedule</dt>
+                  <dd>
+                    {detailSite.start} - {detailSite.end}
+                  </dd>
+                </div>
+              </dl>
+              {detailSite.description && <p>{detailSite.description}</p>}
+              <h2>Site modules</h2>
+              <p className="muted">
+                Open a module to view records, or add details and upload files where your account
+                allows it.
+              </p>
+              <div className="table-wrap responsive-register">
+                <table role="table">
+                  <thead>
+                    <tr role="row">
+                      <th scope="col" role="columnheader">
+                        Module
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Records
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody role="rowgroup">
+                    {siteModules.map((module) => (
+                      <tr role="row" key={module.key}>
+                        <td data-label="Module" role="cell">
+                          <strong>{module.name}</strong>
+                          {module.description && <small>{module.description}</small>}
+                        </td>
+                        <td data-label="Records" role="cell">
+                          {
+                            db.entries.filter(
+                              (entry) =>
+                                entry.projectId === site &&
+                                entry.module === module.key &&
+                                !entry.deletedAt &&
+                                entryCan(entry, 'view'),
+                            ).length
+                          }
+                        </td>
+                        <td data-label="Actions" role="cell">
+                          <div className="actions">
+                            <button
+                              onClick={() => {
+                                setSection(module.key);
+                                setSelected(undefined);
+                                setSearch('');
+                                setStatus('All');
+                              }}
+                            >
+                              Open module
+                            </button>
+                            {canCreate(module.key) && (
+                              <button
+                                disabled={busy}
+                                onClick={() => {
+                                  setSection(module.key);
+                                  edit(undefined, module.key);
+                                }}
+                              >
+                                {addLabels[module.key] || 'Add record'}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {!siteModules.length && (
+                <p>
+                  No modules are enabled for your account at this site. Contact your administrator
+                  for access.
+                </p>
+              )}
+            </section>
+          ) : section === 'sites' ? (
             <>
               <div className="heading">
                 <h2>Site register</h2>
@@ -507,32 +669,51 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                   </button>
                 )}
               </div>
-              <div className="table-wrap">
-                <table>
+              <div className="table-wrap responsive-register">
+                <table role="table">
                   <thead>
-                    <tr>
-                      <th>Site</th>
-                      <th>Location</th>
-                      <th>Dates</th>
-                      <th>Status</th>
-                      <th>Actions</th>
+                    <tr role="row">
+                      <th scope="col" role="columnheader">
+                        Site
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Location
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Dates
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Status
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {projects
                       .filter((p) => !site || p.id === site)
                       .map((p) => (
-                        <tr key={p.id}>
-                          <td>
-                            <strong>{p.name}</strong>
+                        <tr role="row" key={p.id}>
+                          <td data-label="Site" role="cell">
+                            <button className="text" onClick={() => openSite(p.id)}>
+                              {p.name}
+                            </button>
                             <small>{p.id}</small>
                           </td>
-                          <td>{p.location}</td>
-                          <td>
+                          <td data-label="Location" role="cell">
+                            {p.location}
+                          </td>
+                          <td data-label="Dates" role="cell">
                             {p.start} — {p.end}
                           </td>
-                          <td>{p.status}</td>
-                          <td>
+                          <td data-label="Status" role="cell">
+                            {p.status}
+                          </td>
+                          <td data-label="Actions" role="cell">
+                            <button className="open-site-button" onClick={() => openSite(p.id)}>
+                              Open site
+                            </button>
                             {user.admin && (
                               <button disabled={busy} onClick={() => editProject(p)}>
                                 Edit / assignments
@@ -601,23 +782,35 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
               {employee && (
                 <>
                   <h3>Balance: {money(balance(employee))}</h3>
-                  <div className="table-wrap">
-                    <table>
+                  <div className="table-wrap responsive-register">
+                    <table role="table">
                       <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Type</th>
-                          <th>Amount</th>
+                        <tr role="row">
+                          <th scope="col" role="columnheader">
+                            Date
+                          </th>
+                          <th scope="col" role="columnheader">
+                            Type
+                          </th>
+                          <th scope="col" role="columnheader">
+                            Amount
+                          </th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody role="rowgroup">
                         {db.allocations
                           .filter((a) => a.projectId === site && a.employeeId === employee)
                           .map((a) => (
-                            <tr key={a.id}>
-                              <td>{new Date(a.date).toLocaleString('en-IN')}</td>
-                              <td>Allocation</td>
-                              <td>{money(a.amount)}</td>
+                            <tr role="row" key={a.id}>
+                              <td data-label="Date" role="cell">
+                                {new Date(a.date).toLocaleString('en-IN')}
+                              </td>
+                              <td data-label="Type" role="cell">
+                                Allocation
+                              </td>
+                              <td data-label="Amount" role="cell">
+                                {money(a.amount)}
+                              </td>
                             </tr>
                           ))}
                         {db.entries
@@ -626,12 +819,16 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                               e.projectId === site && e.pettyEmployee === employee && !e.deletedAt,
                           )
                           .map((e) => (
-                            <tr key={e.id}>
-                              <td>{e.date}</td>
-                              <td>
+                            <tr role="row" key={e.id}>
+                              <td data-label="Date" role="cell">
+                                {e.date}
+                              </td>
+                              <td data-label="Type" role="cell">
                                 {e.title} · {e.status}
                               </td>
-                              <td>− {money(e.amount)}</td>
+                              <td data-label="Amount" role="cell">
+                                − {money(e.amount)}
+                              </td>
                             </tr>
                           ))}
                       </tbody>
@@ -643,25 +840,41 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
           ) : section === 'audit' ? (
             <>
               <h2>Site history</h2>
-              <div className="table-wrap">
-                <table>
+              <div className="table-wrap responsive-register">
+                <table role="table">
                   <thead>
-                    <tr>
-                      <th>When</th>
-                      <th>Actor</th>
-                      <th>Action</th>
-                      <th>Record</th>
+                    <tr role="row">
+                      <th scope="col" role="columnheader">
+                        When
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Actor
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Action
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Record
+                      </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {db.audit
                       .filter((a) => !site || a.projectId === site)
                       .map((a) => (
-                        <tr key={a.id}>
-                          <td>{new Date(a.timestamp).toLocaleString('en-IN')}</td>
-                          <td>{a.actorName}</td>
-                          <td>{a.action}</td>
-                          <td>{a.entityId}</td>
+                        <tr role="row" key={a.id}>
+                          <td data-label="When" role="cell">
+                            {new Date(a.timestamp).toLocaleString('en-IN')}
+                          </td>
+                          <td data-label="Actor" role="cell">
+                            {a.actorName}
+                          </td>
+                          <td data-label="Action" role="cell">
+                            {a.action}
+                          </td>
+                          <td data-label="Record" role="cell">
+                            {a.entityId}
+                          </td>
                         </tr>
                       ))}
                   </tbody>
@@ -672,19 +885,9 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
             <>
               <div className="heading">
                 <h2>{section === 'deleted' ? 'Deleted records' : labels[section as Module]}</h2>
-                {section !== 'deleted' && canAny(section, addAction(section)) && (
-                  <button
-                    className="primary"
-                    disabled={
-                      busy ||
-                      !site ||
-                      currentSite?.status === 'Archived' ||
-                      (section === 'documents' && !folders.length) ||
-                      (section === 'drawings' && !categories.length)
-                    }
-                    onClick={() => edit()}
-                  >
-                    Add record
+                {section !== 'deleted' && canCreate(section) && (
+                  <button className="primary" disabled={busy} onClick={() => edit()}>
+                    {addLabels[section] || 'Add record'}
                   </button>
                 )}
               </div>
@@ -724,49 +927,63 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                   )}
                 </p>
               )}
-              <div className="table-wrap">
-                <table>
+              <div className="table-wrap responsive-register">
+                <table role="table">
                   <thead>
-                    <tr>
-                      <th>Record</th>
-                      <th>Site / category</th>
-                      <th>Date</th>
-                      <th>Amount / quantity</th>
-                      <th>Status</th>
-                      <th>Actions</th>
+                    <tr role="row">
+                      <th scope="col" role="columnheader">
+                        Record
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Site / category
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Date
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Amount / quantity
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Status
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {rows.map((e) => (
-                      <tr key={e.id}>
-                        <td>
+                      <tr role="row" key={e.id}>
+                        <td data-label="Record" role="cell">
                           <button className="text" onClick={() => setSelected(e.id)}>
                             {e.title}
                           </button>
                           <small>{e.id}</small>
                         </td>
-                        <td>
+                        <td data-label="Site / category" role="cell">
                           {db.projects.find((p) => p.id === e.projectId)?.name}
                           <small>{e.category}</small>
                         </td>
-                        <td>{e.date}</td>
-                        <td>
+                        <td data-label="Date" role="cell">
+                          {e.date}
+                        </td>
+                        <td data-label="Amount / quantity" role="cell">
                           {e.module === 'expense'
                             ? money(e.amount)
                             : e.module === 'indent'
                               ? `${e.received} / ${e.quantity} ${e.fields.unit}`
                               : '—'}
                         </td>
-                        <td>
+                        <td data-label="Status" role="cell">
                           <span className="badge">{e.deletedAt ? 'Deleted' : e.status}</span>
                         </td>
-                        <td>
+                        <td data-label="Actions" role="cell">
                           <button onClick={() => setSelected(e.id)}>Open</button>
                         </td>
                       </tr>
                     ))}
                     {!rows.length && (
-                      <tr>
+                      <tr role="row">
                         <td colSpan={6}>No records match these filters.</td>
                       </tr>
                     )}
@@ -1011,11 +1228,9 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
         </div>
       )}
       {draft &&
-        can(
-          draft.value.projectId,
-          draft.value.module,
-          draft.id ? 'edit' : addAction(draft.value.module),
-        ) && (
+        (draft.id
+          ? can(draft.value.projectId, draft.value.module, 'edit')
+          : canCreate(draft.value.module, draft.value.projectId)) && (
           <div className="modal-backdrop">
             <section className="panel" role="dialog" aria-modal="true" aria-label="Record editor">
               <header>
@@ -1027,7 +1242,44 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                 </button>
               </header>
               <form onSubmit={(ev) => void saveEntry(ev)}>
-                <div className="panel-body">
+                <div className="panel-body" key={draft.value.projectId}>
+                  <label>
+                    Site
+                    <select
+                      required
+                      value={draft.value.projectId}
+                      disabled={!!draft.id}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          value: {
+                            ...draft.value,
+                            projectId: event.target.value,
+                            pettyEmployee: undefined,
+                            attachment: undefined,
+                            photos: [],
+                          },
+                          file: undefined,
+                          photos: [],
+                        })
+                      }
+                    >
+                      <option value="">Choose a site</option>
+                      {(draft.id
+                        ? projects.filter((project) => project.id === draft.value.projectId)
+                        : creationSites(draft.value.module)
+                      ).map((project) => (
+                        <option key={project.id} value={project.id}>
+                          {project.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!draft.value.projectId && (
+                    <p className="muted">
+                      Choose the site this record belongs to before saving or uploading files.
+                    </p>
+                  )}
                   <label>
                     Title
                     <input
@@ -1116,6 +1368,7 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                         Receipt (optional)
                         <input
                           type="file"
+                          disabled={!draft.value.projectId}
                           onChange={(ev) => setDraft({ ...draft, file: ev.target.files?.[0] })}
                         />
                       </label>
@@ -1123,6 +1376,7 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                         Take invoice photo
                         <input
                           type="file"
+                          disabled={!draft.value.projectId}
                           accept="image/*"
                           capture="environment"
                           onChange={(ev) => setDraft({ ...draft, file: ev.target.files?.[0] })}
@@ -1155,6 +1409,7 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                         Site photos (up to 20)
                         <input
                           type="file"
+                          disabled={!draft.value.projectId}
                           accept="image/*"
                           multiple
                           onChange={(ev) =>
@@ -1224,6 +1479,7 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                         <input
                           required={!draft.value.attachment && !draft.file}
                           type="file"
+                          disabled={!draft.value.projectId}
                           onChange={(ev) => setDraft({ ...draft, file: ev.target.files?.[0] })}
                         />
                       </label>
@@ -1232,6 +1488,7 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                           Take invoice photo
                           <input
                             type="file"
+                            disabled={!draft.value.projectId}
                             accept="image/*"
                             capture="environment"
                             onChange={(ev) => setDraft({ ...draft, file: ev.target.files?.[0] })}
@@ -1265,6 +1522,7 @@ export default function ConstructionAdmin({ user }: { user: Employee }) {
                       Attachment (optional, maximum 10 MB)
                       <input
                         type="file"
+                        disabled={!draft.value.projectId}
                         onChange={(ev) => setDraft({ ...draft, file: ev.target.files?.[0] })}
                       />
                     </label>

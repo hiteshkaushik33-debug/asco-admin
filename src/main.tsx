@@ -298,7 +298,7 @@ function App() {
     );
   return (
     <div className="shell">
-      <aside>
+      <aside className={me.admin ? 'admin-sidebar' : 'user-sidebar'}>
         <div className="brand">
           <span className="mark">A</span>
           <strong>ASCO / Sites</strong>
